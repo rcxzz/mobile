@@ -31,6 +31,7 @@ class Game {
   String releaseDate;
   String platform;
   String imageLabel;
+  String? imageUrl;
   Uint8List? imageBytes;
 
   Game({
@@ -43,6 +44,36 @@ class Game {
     required this.releaseDate,
     required this.platform,
     this.imageLabel = 'Capa do Jogo',
+    this.imageUrl,
     this.imageBytes,
   });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'title': title,
+      'genre': genre,
+      'developer': developer,
+      'rating': rating,
+      'ageRating': ageRating,
+      'releaseDate': releaseDate,
+      'platform': platform,
+      'imageLabel': imageLabel,
+      if (imageUrl != null) 'imageUrl': imageUrl,
+    };
+  }
+
+  factory Game.fromMap(String id, Map<String, dynamic> map) {
+    return Game(
+      id: id,
+      title: (map['title'] ?? '').toString(),
+      genre: (map['genre'] ?? '').toString(),
+      developer: (map['developer'] ?? '').toString(),
+      rating: (map['rating'] ?? '').toString(),
+      ageRating: (map['ageRating'] ?? '').toString(),
+      releaseDate: (map['releaseDate'] ?? '').toString(),
+      platform: (map['platform'] ?? '').toString(),
+      imageLabel: (map['imageLabel'] ?? 'Capa do Jogo').toString(),
+      imageUrl: map['imageUrl'] as String?,
+    );
+  }
 }

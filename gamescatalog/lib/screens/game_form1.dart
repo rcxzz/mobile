@@ -37,6 +37,14 @@ class _GameFormStep1ScreenState extends State<GameFormStep1Screen> {
     _selectedGenre = widget.existingGame?.genre;
   }
 
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _developerController.dispose();
+    _ratingController.dispose();
+    super.dispose();
+  }
+
   Future<void> _goToStep2() async {
     if (!_formKey.currentState!.validate()) return;
 

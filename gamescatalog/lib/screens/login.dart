@@ -1,5 +1,7 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/user_account.dart';
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/form_validators.dart';
 import '../widgets/app_background.dart';
@@ -18,44 +20,54 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _authService = AuthService();
 
-  final List<UserAccount> _registeredUsers = [
-    UserAccount(
-      username: 'admin',
-      name: 'Administrador',
-      email: 'admin@jogos.com',
-      phone: '42999999999',
-      password: '123456',
-    ),
-  ];
+  bool _loading = false;
 
-  void _handleLogin() {
+  @override
+  void dispose() {
+    _loginController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleLogin() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
 
-    final inputLogin = _loginController.text.trim();
-    final inputPass = _passwordController.text;
+    setState(() => _loading = true);
 
-    final userExists = _registeredUsers.any(
-      (u) =>
-          (u.email.toLowerCase() == inputLogin.toLowerCase() ||
-              u.username.toLowerCase() == inputLogin.toLowerCase()) &&
-          u.password == inputPass,
-    );
+    try {
+      await _authService.entrar(
+        email: _loginController.text.trim(),
+        senha: _passwordController.text,
+      );
 
-    if (userExists) {
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const HomeCatalogScreen()),
       );
-    } else {
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(AuthService.mensagemErro(e)),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           backgroundColor: AppColors.danger,
-          content: Text(
-            'Usuário/Email ou senha inválidos! (Teste: admin / 123456)',
-          ),
+          content: Text('Erro inesperado ao entrar. Tente novamente.'),
         ),
       );
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
     }
   }
 
@@ -65,20 +77,17 @@ class _LoginScreenState extends State<LoginScreen> {
       MaterialPageRoute(builder: (_) => const RegisterUserScreen()),
     );
 
-    if (newUser != null) {
+    if (newUser != null && mounted) {
       setState(() {
-        _registeredUsers.add(newUser);
         _loginController.text = newUser.email;
         _passwordController.text = newUser.password;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: AppColors.success,
-            content: Text('Cadastro realizado! Clique em ENTRAR.'),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text('Cadastro concluído! Clique em ENTRAR.'),
+        ),
+      );
     }
   }
 
@@ -127,21 +136,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 26),
                     ValidatedInput(
-                      label: 'Usuário / Email',
+                      label: 'Email',
                       controller: _loginController,
-                      hintText: 'admin ou admin@jogos.com',
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) {
-                          return 'Informe o usuário ou e-mail';
-                        }
-                        if (v.contains('@')) {
-                          return FormValidators.validateEmail(v);
-                        }
-                        if (v.trim().length < 3) {
-                          return 'O usuário deve ter pelo menos 3 caracteres';
-                        }
-                        return null;
-                      },
+                      keyboardType: TextInputType.emailAddress,
+                      hintText: 'exemplo@email.com',
+                      validator: FormValidators.validateEmail,
                     ),
                     ValidatedInput(
                       label: 'Senha',
@@ -155,7 +154,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       width: double.infinity,
                       height: 58,
                       child: ElevatedButton(
-                        onPressed: _handleLogin,
+                        onPressed: _loading ? null : _handleLogin,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.accentPrimary,
                           foregroundColor: Colors.white,
@@ -163,15 +162,24 @@ class _LoginScreenState extends State<LoginScreen> {
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        child: const Text(
-                          'ENTRAR',
-                          style: TextStyle(fontSize: 22, letterSpacing: 1.5),
-                        ),
+                        child: _loading
+                            ? const SizedBox(
+                                height: 24,
+                                width: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'ENTRAR',
+                                style: TextStyle(fontSize: 22, letterSpacing: 1.5),
+                              ),
                       ),
                     ),
                     const SizedBox(height: 20),
                     GestureDetector(
-                      onTap: _goToRegister,
+                      onTap: _loading ? null : _goToRegister,
                       child: const Text(
                         'Cadastre-se',
                         style: TextStyle(

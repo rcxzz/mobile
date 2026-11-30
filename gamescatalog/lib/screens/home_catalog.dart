@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/game.dart';
+import '../services/auth_service.dart';
+import '../services/games_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/game_cover_banner.dart';
@@ -15,16 +17,18 @@ class HomeCatalogScreen extends StatefulWidget {
 }
 
 class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
-  final List<Game> _games = [];
+  final _gamesService = GamesService();
+  final _authService = AuthService();
   String _searchQuery = '';
 
-  List<Game> get _filteredGames {
-    if (_searchQuery.isEmpty) return _games;
-    return _games
+  List<Game> _filterGames(List<Game> games) {
+    if (_searchQuery.isEmpty) return games;
+    final q = _searchQuery.toLowerCase();
+    return games
         .where((g) =>
-            g.title.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            g.genre.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-            g.platform.toLowerCase().contains(_searchQuery.toLowerCase()))
+            g.title.toLowerCase().contains(q) ||
+            g.genre.toLowerCase().contains(q) ||
+            g.platform.toLowerCase().contains(q))
         .toList();
   }
 
@@ -34,18 +38,13 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
       MaterialPageRoute(builder: (_) => const GameFormStep1Screen()),
     );
 
-    if (createdGame != null) {
-      setState(() {
-        _games.add(createdGame);
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: AppColors.success,
-            content: Text('Jogo cadastrado com sucesso!'),
-          ),
-        );
-      }
+    if (createdGame != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text('Jogo cadastrado com sucesso!'),
+        ),
+      );
     }
   }
 
@@ -55,35 +54,55 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
       MaterialPageRoute(builder: (_) => GameDetailScreen(game: game)),
     );
 
+    if (!mounted) return;
     if (actionResult == 'deleted') {
-      setState(() {
-        _games.removeWhere((item) => item.id == game.id);
-      });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: AppColors.danger,
-            content: Text('Jogo excluído do catálogo.'),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text('Jogo excluído do catálogo.'),
+        ),
+      );
     } else if (actionResult == 'updated') {
-      setState(() {});
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            backgroundColor: AppColors.success,
-            content: Text('Dados do jogo atualizados!'),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.success,
+          content: Text('Dados do jogo atualizados!'),
+        ),
+      );
     }
+  }
+
+  Future<void> _logout() async {
+    await _authService.sair();
+    if (!mounted) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginScreen()),
+    );
+  }
+
+  Widget _buildCardCover(Game game) {
+    if (game.imageUrl != null && game.imageUrl!.isNotEmpty) {
+      return Image.network(
+        game.imageUrl!,
+        height: 150,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => GameCoverBanner(
+          label: game.imageLabel,
+          height: 150,
+        ),
+      );
+    }
+
+    return GameCoverBanner(
+      label: game.imageLabel,
+      height: 150,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final gamesToDisplay = _filteredGames;
-
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -92,12 +111,7 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
         leading: IconButton(
           tooltip: 'Sair',
           icon: const Icon(Icons.logout_rounded, size: 28),
-          onPressed: () {
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const LoginScreen()),
-            );
-          },
+          onPressed: _logout,
         ),
         title: const Text(
           'CATÁLOGO DE JOGOS',
@@ -128,8 +142,37 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
                 ),
               ),
               Expanded(
-                child: gamesToDisplay.isEmpty
-                    ? Center(
+                child: StreamBuilder<List<Game>>(
+                  stream: _gamesService.streamJogos(),
+                  builder: (context, snapshot) {
+                    if (snapshot.connectionState == ConnectionState.waiting &&
+                        !snapshot.hasData) {
+                      return const Center(
+                        child: CircularProgressIndicator(),
+                      );
+                    }
+
+                    if (snapshot.hasError) {
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Text(
+                            'Erro ao carregar jogos: ${snapshot.error}',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              color: AppColors.danger,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
+
+                    final allGames = snapshot.data ?? [];
+                    final gamesToDisplay = _filterGames(allGames);
+
+                    if (gamesToDisplay.isEmpty) {
+                      return Center(
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 32),
                           child: Column(
@@ -142,7 +185,7 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
                               ),
                               const SizedBox(height: 16),
                               Text(
-                                _games.isEmpty
+                                allGames.isEmpty
                                     ? 'Nenhum jogo cadastrado ainda.\nToque no botão "+" abaixo para adicionar o primeiro!'
                                     : 'Nenhum jogo encontrado para essa busca.',
                                 textAlign: TextAlign.center,
@@ -154,88 +197,88 @@ class _HomeCatalogScreenState extends State<HomeCatalogScreen> {
                             ],
                           ),
                         ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
-                        itemCount: gamesToDisplay.length,
-                        itemBuilder: (context, index) {
-                          final game = gamesToDisplay[index];
-                          return GestureDetector(
-                            onTap: () => _openGameDetails(game),
-                            child: Container(
-                              margin: const EdgeInsets.only(bottom: 20),
-                              decoration: BoxDecoration(
-                                color: AppColors.cardSurface,
-                                borderRadius: BorderRadius.circular(24),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.08),
+                      );
+                    }
+
+                    return ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+                      itemCount: gamesToDisplay.length,
+                      itemBuilder: (context, index) {
+                        final game = gamesToDisplay[index];
+                        return GestureDetector(
+                          onTap: () => _openGameDetails(game),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 20),
+                            decoration: BoxDecoration(
+                              color: AppColors.cardSurface,
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.08),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.35),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 6),
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.35),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 6),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: const BorderRadius.vertical(
-                                      top: Radius.circular(24),
-                                    ),
-                                    child: GameCoverBanner(
-                                      label: game.imageLabel,
-                                      height: 150,
-                                    ),
-                                  ),
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
-                                      vertical: 14,
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                game.title,
-                                                style: const TextStyle(
-                                                  fontSize: 23,
-                                                  color: AppColors.textPrimary,
-                                                ),
-                                              ),
-                                              Text(
-                                                '${game.genre} • ${game.platform}',
-                                                style: const TextStyle(
-                                                  fontSize: 16,
-                                                  color:
-                                                      AppColors.textSecondary,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        const Icon(
-                                          Icons.chevron_right_rounded,
-                                          size: 30,
-                                          color: AppColors.accentSecondary,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
-                          );
-                        },
-                      ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ClipRRect(
+                                  borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(24),
+                                  ),
+                                  child: _buildCardCover(game),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              game.title,
+                                              style: const TextStyle(
+                                                fontSize: 23,
+                                                color: AppColors.textPrimary,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${game.genre} • ${game.platform}',
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                color: AppColors.textSecondary,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.chevron_right_rounded,
+                                        size: 30,
+                                        color: AppColors.accentSecondary,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ],
           ),

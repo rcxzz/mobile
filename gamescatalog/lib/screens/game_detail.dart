@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/game.dart';
+import '../services/games_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_background.dart';
 import '../widgets/game_cover_banner.dart';
@@ -15,7 +16,16 @@ class GameDetailScreen extends StatefulWidget {
 }
 
 class _GameDetailScreenState extends State<GameDetailScreen> {
+  final _gamesService = GamesService();
+  late Game _currentGame;
   bool _wasUpdated = false;
+  bool _deleting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentGame = widget.game;
+  }
 
   Widget _buildInfoLine(String label, String value) {
     return Padding(
@@ -43,18 +53,21 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     final updated = await Navigator.push<Game>(
       context,
       MaterialPageRoute(
-        builder: (_) => GameFormStep1Screen(existingGame: widget.game),
+        builder: (_) => GameFormStep1Screen(existingGame: _currentGame),
       ),
     );
 
-    if (updated != null) {
+    if (updated != null && mounted) {
       setState(() {
+        _currentGame = updated;
         _wasUpdated = true;
       });
     }
   }
 
   Future<void> _confirmDelete() async {
+    if (_deleting) return;
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -68,7 +81,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
           style: TextStyle(fontSize: 24, color: AppColors.danger),
         ),
         content: Text(
-          'Tem certeza que deseja excluir "${widget.game.title}" do catálogo? Esta ação não pode ser desfeita.',
+          'Tem certeza que deseja excluir "${_currentGame.title}" do catálogo? Esta ação não pode ser desfeita.',
           style: const TextStyle(fontSize: 18, color: AppColors.textPrimary),
         ),
         actions: [
@@ -97,14 +110,51 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    try {
+      await _gamesService.excluirJogo(_currentGame.id);
+      if (!mounted) return;
       Navigator.pop(context, 'deleted');
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text('Erro ao excluir jogo: $e'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _deleting = false);
+      }
     }
+  }
+
+  Widget _buildCover() {
+    if (_currentGame.imageUrl != null && _currentGame.imageUrl!.isNotEmpty) {
+      return Image.network(
+        _currentGame.imageUrl!,
+        height: 180,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => GameCoverBanner(
+          label: _currentGame.imageLabel,
+          height: 180,
+        ),
+      );
+    }
+
+    return GameCoverBanner(
+      label: _currentGame.imageLabel,
+      height: 180,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final game = widget.game;
+    final game = _currentGame;
 
     return Scaffold(
       body: AppBackground(
@@ -142,10 +192,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                   const SizedBox(height: 16),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(20),
-                    child: GameCoverBanner(
-                      label: game.imageLabel,
-                      height: 180,
-                    ),
+                    child: _buildCover(),
                   ),
                   const SizedBox(height: 24),
                   _buildInfoLine('Gênero', game.genre),
@@ -165,7 +212,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                           size: 38,
                           color: AppColors.accentSecondary,
                         ),
-                        onPressed: _editGame,
+                        onPressed: _deleting ? null : _editGame,
                       ),
                       IconButton(
                         tooltip: 'Excluir jogo',
@@ -174,7 +221,7 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
                           size: 34,
                           color: AppColors.danger,
                         ),
-                        onPressed: _confirmDelete,
+                        onPressed: _deleting ? null : _confirmDelete,
                       ),
                     ],
                   ),

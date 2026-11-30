@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../models/game.dart';
+import '../services/games_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/form_validators.dart';
 import '../widgets/app_background.dart';
@@ -30,11 +31,14 @@ class GameFormStep2Screen extends StatefulWidget {
 
 class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
   final _formKey = GlobalKey<FormState>();
+  final _gamesService = GamesService();
+
   late final TextEditingController _ageRatingController;
   late final TextEditingController _releaseDateController;
   String? _selectedPlatform;
   late String _selectedFileLabel;
   Uint8List? _selectedImageBytes;
+  bool _saving = false;
 
   bool get isEditing => widget.existingGame != null;
 
@@ -49,6 +53,13 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
     _selectedFileLabel =
         widget.existingGame?.imageLabel ?? 'Carregar Arquivo ...';
     _selectedImageBytes = widget.existingGame?.imageBytes;
+  }
+
+  @override
+  void dispose() {
+    _ageRatingController.dispose();
+    _releaseDateController.dispose();
+    super.dispose();
   }
 
   Future<void> _pickImageFromComputer() async {
@@ -68,37 +79,66 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
     }
   }
 
-  void _saveGame() {
+  Future<void> _saveGame() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
 
-    if (isEditing) {
-      widget.existingGame!
-        ..title = widget.title
-        ..genre = widget.genre
-        ..developer = widget.developer
-        ..rating = widget.rating
-        ..ageRating = _ageRatingController.text.trim()
-        ..releaseDate = _releaseDateController.text.trim()
-        ..platform = _selectedPlatform!
-        ..imageLabel = _selectedFileLabel
-        ..imageBytes = _selectedImageBytes;
+    setState(() => _saving = true);
 
-      Navigator.pop(context, widget.existingGame!);
-    } else {
-      final createdGame = Game(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        title: widget.title,
-        genre: widget.genre,
-        developer: widget.developer,
-        rating: widget.rating,
-        ageRating: _ageRatingController.text.trim(),
-        releaseDate: _releaseDateController.text.trim(),
-        platform: _selectedPlatform!,
-        imageLabel: _selectedFileLabel,
-        imageBytes: _selectedImageBytes,
+    try {
+      final Game savedGame;
+
+      if (isEditing) {
+        final updatedDraft = Game(
+          id: widget.existingGame!.id,
+          title: widget.title,
+          genre: widget.genre,
+          developer: widget.developer,
+          rating: widget.rating,
+          ageRating: _ageRatingController.text.trim(),
+          releaseDate: _releaseDateController.text.trim(),
+          platform: _selectedPlatform!,
+          imageLabel: _selectedFileLabel,
+          imageUrl: widget.existingGame!.imageUrl,
+          imageBytes: _selectedImageBytes ?? widget.existingGame!.imageBytes,
+        );
+        savedGame = await _gamesService.editarJogo(
+          game: updatedDraft,
+          imageBytes: _selectedImageBytes,
+        );
+      } else {
+        final newDraft = Game(
+          id: '',
+          title: widget.title,
+          genre: widget.genre,
+          developer: widget.developer,
+          rating: widget.rating,
+          ageRating: _ageRatingController.text.trim(),
+          releaseDate: _releaseDateController.text.trim(),
+          platform: _selectedPlatform!,
+          imageLabel: _selectedFileLabel,
+          imageBytes: _selectedImageBytes,
+        );
+        savedGame = await _gamesService.criarJogo(
+          game: newDraft,
+          imageBytes: _selectedImageBytes,
+        );
+      }
+
+      if (!mounted) return;
+      Navigator.pop(context, savedGame);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text('Erro ao salvar jogo: $e'),
+        ),
       );
-
-      Navigator.pop(context, createdGame);
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
@@ -123,7 +163,7 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
                     Row(
                       children: [
                         IconButton(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: _saving ? null : () => Navigator.pop(context),
                           icon: const Icon(Icons.arrow_back_ios_new_rounded),
                         ),
                         Expanded(
@@ -171,7 +211,7 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
                     ),
                     const SizedBox(height: 8),
                     InkWell(
-                      onTap: _pickImageFromComputer,
+                      onTap: _saving ? null : _pickImageFromComputer,
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         width: double.infinity,
@@ -193,11 +233,14 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
                               color: AppColors.accentSecondary,
                             ),
                             const SizedBox(width: 12),
-                            Text(
-                              _selectedFileLabel,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                color: AppColors.textSecondary,
+                            Flexible(
+                              child: Text(
+                                _selectedFileLabel,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  color: AppColors.textSecondary,
+                                ),
                               ),
                             ),
                           ],
@@ -211,7 +254,7 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
                         width: 130,
                         height: 62,
                         child: ElevatedButton(
-                          onPressed: _saveGame,
+                          onPressed: _saving ? null : _saveGame,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.accentPrimary,
                             foregroundColor: Colors.white,
@@ -219,7 +262,16 @@ class _GameFormStep2ScreenState extends State<GameFormStep2Screen> {
                               borderRadius: BorderRadius.circular(18),
                             ),
                           ),
-                          child: const Icon(Icons.check_rounded, size: 36),
+                          child: _saving
+                              ? const SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.5,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Icon(Icons.check_rounded, size: 36),
                         ),
                       ),
                     ),

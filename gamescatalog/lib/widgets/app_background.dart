@@ -18,8 +18,11 @@ class AppBackground extends StatelessWidget {
             onError: (_, _) {},
           ),
         ),
-        child: Center(
-          child: child,
+        child: Material(
+          type: MaterialType.transparency,
+          child: Center(
+            child: child,
+          ),
         ),
       ),
     );

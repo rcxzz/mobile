@@ -1,6 +1,8 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../models/user_account.dart';
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/form_validators.dart';
 import '../widgets/app_background.dart';
@@ -20,19 +22,74 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
   final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
+  final _authService = AuthService();
 
-  void _handleRegister() {
+  bool _loading = false;
+
+  @override
+  void dispose() {
+    _usernameController.dispose();
+    _nameController.dispose();
+    _emailController.dispose();
+    _phoneController.dispose();
+    _passwordController.dispose();
+    _confirmPasswordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleRegister() async {
+    if (_loading) return;
     if (!_formKey.currentState!.validate()) return;
 
-    final user = UserAccount(
-      username: _usernameController.text.trim(),
-      name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
-      phone: _phoneController.text.trim(),
-      password: _passwordController.text,
-    );
+    setState(() => _loading = true);
 
-    Navigator.pop(context, user);
+    final username = _usernameController.text.trim();
+    final name = _nameController.text.trim();
+    final email = _emailController.text.trim();
+    final phone = _phoneController.text.trim();
+    final password = _passwordController.text;
+
+    try {
+      await _authService.cadastrar(
+        username: username,
+        name: name,
+        email: email,
+        phone: phone,
+        password: password,
+      );
+
+      final user = UserAccount(
+        username: username,
+        name: name,
+        email: email,
+        phone: phone,
+        password: password,
+      );
+
+      if (!mounted) return;
+      Navigator.pop(context, user);
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text(AuthService.mensagemErro(e)),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: AppColors.danger,
+          content: Text('Não foi possível concluir o cadastro.'),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _loading = false);
+      }
+    }
   }
 
   @override
@@ -56,7 +113,7 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
                     Row(
                       children: [
                         IconButton(
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: _loading ? null : () => Navigator.pop(context),
                           icon: const Icon(Icons.arrow_back_ios_new_rounded),
                         ),
                         const Expanded(
@@ -113,12 +170,24 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
                       hintText: 'Mínimo 6 caracteres',
                       validator: FormValidators.validatePassword,
                     ),
+                    ValidatedInput(
+                      label: 'Confirmar senha',
+                      controller: _confirmPasswordController,
+                      obscureText: true,
+                      hintText: 'Repita a senha',
+                      validator: (v) {
+                        if (v == null || v != _passwordController.text) {
+                          return 'A confirmação deve ser igual à senha';
+                        }
+                        return null;
+                      },
+                    ),
                     const SizedBox(height: 12),
                     SizedBox(
                       width: 210,
                       height: 56,
                       child: ElevatedButton(
-                        onPressed: _handleRegister,
+                        onPressed: _loading ? null : _handleRegister,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.accentPrimary,
                           foregroundColor: Colors.white,
@@ -126,10 +195,19 @@ class _RegisterUserScreenState extends State<RegisterUserScreen> {
                             borderRadius: BorderRadius.circular(16),
                           ),
                         ),
-                        child: const Text(
-                          'AVANÇAR',
-                          style: TextStyle(fontSize: 21, letterSpacing: 1.2),
-                        ),
+                        child: _loading
+                            ? const SizedBox(
+                                height: 22,
+                                width: 22,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                'AVANÇAR',
+                                style: TextStyle(fontSize: 21, letterSpacing: 1.2),
+                              ),
                       ),
                     ),
                   ],
