@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import '../models/game.dart';
 import '../services/games_service.dart';
@@ -132,7 +134,38 @@ class _GameDetailScreenState extends State<GameDetailScreen> {
     }
   }
 
+  Uint8List? _resolveGameBytes(Game game) {
+    if (game.imageBytes != null && game.imageBytes!.isNotEmpty) {
+      return game.imageBytes;
+    }
+
+    final rawBase64 = (game as dynamic).imageBase64;
+    if (rawBase64 is String && rawBase64.isNotEmpty) {
+      try {
+        return base64Decode(rawBase64);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    return null;
+  }
+
   Widget _buildCover() {
+    final bytes = _resolveGameBytes(_currentGame);
+    if (bytes != null && bytes.isNotEmpty) {
+      return Image.memory(
+        bytes,
+        height: 180,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => GameCoverBanner(
+          label: _currentGame.imageLabel,
+          height: 180,
+        ),
+      );
+    }
+
     if (_currentGame.imageUrl != null && _currentGame.imageUrl!.isNotEmpty) {
       return Image.network(
         _currentGame.imageUrl!,

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 class GameOptions {
@@ -32,6 +33,7 @@ class Game {
   String platform;
   String imageLabel;
   String? imageUrl;
+  String? imageBase64;
   Uint8List? imageBytes;
 
   Game({
@@ -45,6 +47,7 @@ class Game {
     required this.platform,
     this.imageLabel = 'Capa do Jogo',
     this.imageUrl,
+    this.imageBase64,
     this.imageBytes,
   });
 
@@ -59,10 +62,22 @@ class Game {
       'platform': platform,
       'imageLabel': imageLabel,
       if (imageUrl != null) 'imageUrl': imageUrl,
+      if (imageBase64 != null) 'imageBase64': imageBase64,
     };
   }
 
   factory Game.fromMap(String id, Map<String, dynamic> map) {
+    final base64Str = (map['imageBase64'] ?? map['imagemBase64']) as String?;
+    Uint8List? decodedBytes;
+
+    if (base64Str != null && base64Str.isNotEmpty) {
+      try {
+        decodedBytes = base64Decode(base64Str);
+      } catch (_) {
+        decodedBytes = null;
+      }
+    }
+
     return Game(
       id: id,
       title: (map['title'] ?? '').toString(),
@@ -73,7 +88,9 @@ class Game {
       releaseDate: (map['releaseDate'] ?? '').toString(),
       platform: (map['platform'] ?? '').toString(),
       imageLabel: (map['imageLabel'] ?? 'Capa do Jogo').toString(),
-      imageUrl: map['imageUrl'] as String?,
+      imageUrl: (map['imageUrl'] ?? map['imagemUrl']) as String?,
+      imageBase64: base64Str,
+      imageBytes: decodedBytes,
     );
   }
 }

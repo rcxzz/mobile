@@ -1,21 +1,18 @@
+import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import '../models/game.dart';
 
 class GamesService {
   GamesService({
     FirebaseAuth? auth,
     FirebaseFirestore? db,
-    FirebaseStorage? storage,
   })  : _auth = auth ?? FirebaseAuth.instance,
-        _db = db ?? FirebaseFirestore.instance,
-        _storage = storage ?? FirebaseStorage.instance;
+        _db = db ?? FirebaseFirestore.instance;
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _db;
-  final FirebaseStorage _storage;
 
   String get _uid {
     final user = _auth.currentUser;
@@ -46,15 +43,16 @@ class GamesService {
     required Game game,
     Uint8List? imageBytes,
   }) async {
-    final docRef = await _jogosCol.add({
-      ...game.toMap(),
-      'criadoEm': FieldValue.serverTimestamp(),
-    });
+    final bytes = imageBytes ?? game.imageBytes;
+    final String? base64Image = bytes != null ? base64Encode(bytes) : null;
 
-    String? url = game.imageUrl;
-    if (imageBytes != null) {
-      url = await enviarImagem(jogoId: docRef.id, bytes: imageBytes);
-    }
+    final payload = <String, dynamic>{
+      ...game.toMap(),
+      if (base64Image != null) 'imageBase64': base64Image,
+      'criadoEm': FieldValue.serverTimestamp(),
+    };
+
+    final docRef = await _jogosCol.add(payload);
 
     return Game(
       id: docRef.id,
@@ -66,8 +64,8 @@ class GamesService {
       releaseDate: game.releaseDate,
       platform: game.platform,
       imageLabel: game.imageLabel,
-      imageUrl: url,
-      imageBytes: imageBytes ?? game.imageBytes,
+      imageUrl: game.imageUrl,
+      imageBytes: bytes,
     );
   }
 
@@ -75,10 +73,8 @@ class GamesService {
     required Game game,
     Uint8List? imageBytes,
   }) async {
-    String? url = game.imageUrl;
-    if (imageBytes != null) {
-      url = await enviarImagem(jogoId: game.id, bytes: imageBytes);
-    }
+    final bytes = imageBytes ?? game.imageBytes;
+    final String? base64Image = imageBytes != null ? base64Encode(imageBytes) : null;
 
     final jogoAtualizado = Game(
       id: game.id,
@@ -90,34 +86,22 @@ class GamesService {
       releaseDate: game.releaseDate,
       platform: game.platform,
       imageLabel: game.imageLabel,
-      imageUrl: url,
-      imageBytes: imageBytes ?? game.imageBytes,
+      imageUrl: game.imageUrl,
+      imageBytes: bytes,
     );
 
-    await _jogosCol.doc(game.id).update({
+    final payload = <String, dynamic>{
       ...jogoAtualizado.toMap(),
+      if (base64Image != null) 'imageBase64': base64Image,
       'atualizadoEm': FieldValue.serverTimestamp(),
-    });
+    };
+
+    await _jogosCol.doc(game.id).update(payload);
 
     return jogoAtualizado;
   }
 
   Future<void> excluirJogo(String jogoId) async {
     await _jogosCol.doc(jogoId).delete();
-  }
-
-  Future<String> enviarImagem({
-    required String jogoId,
-    required Uint8List bytes,
-  }) async {
-    final uid = _uid;
-    final ref = _storage.ref('jogos/$uid/$jogoId.jpg');
-    await ref.putData(bytes);
-    final url = await ref.getDownloadURL();
-
-    final jogoRef = _jogosCol.doc(jogoId);
-    await jogoRef.set({'imagemUrl': url}, SetOptions(merge: true));
-
-    return url;
   }
 }
